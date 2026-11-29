@@ -69,8 +69,8 @@ jobs:
             - name: Create GitHub Release
               uses: softprops/action-gh-release@v1
               with:
-                  files: app/build/outputs/apk/debug/*.apk
-                  tag_name: '${{ env.NAME }}'
+                  files: app/build/outputs/apk/release/*.apk
+                  tag_name: '${{ env.NAME }}-v${{ env.VERSION }}'
                   name: '${{ env.NAME }} v${{ env.VERSION }}'
                   body: '${{ env.PUBBODY }}'
                   draft: false
