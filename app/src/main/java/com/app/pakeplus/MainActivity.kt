@@ -617,6 +617,9 @@ class MainActivity : AppCompatActivity() {
         fun areNotificationsEnabled(): Boolean = alertNotificationBridge.areNotificationsEnabled()
 
         @JavascriptInterface
+        fun notificationPermissionState(): String = alertNotificationBridge.notificationPermissionState()
+
+        @JavascriptInterface
         fun requestNotificationPermission(requestId: String) {
             alertNotificationBridge.requestNotificationPermission(requestId)
         }

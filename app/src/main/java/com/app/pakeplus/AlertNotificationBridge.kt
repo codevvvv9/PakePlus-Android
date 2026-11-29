@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -17,6 +18,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
 class AlertNotificationBridge(private val activity: MainActivity) {
+    private val notificationManager = NotificationManagerCompat.from(activity)
+    private val permissionPreferences = activity.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val pendingRequestIds = linkedSetOf<String>()
     private val permissionLauncher = activity.registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -28,6 +31,10 @@ class AlertNotificationBridge(private val activity: MainActivity) {
         }
     }
 
+    init {
+        ensureChannel()
+    }
+
     @JavascriptInterface
     fun areNotificationsEnabled(): Boolean {
         val runtimeGranted = Build.VERSION.SDK_INT < 33 ||
@@ -35,13 +42,42 @@ class AlertNotificationBridge(private val activity: MainActivity) {
                 activity,
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
-        return runtimeGranted && NotificationManagerCompat.from(activity).areNotificationsEnabled()
+        val channelEnabled = Build.VERSION.SDK_INT < 26 || channelImportanceAllowsNotifications(
+            notificationManager.getNotificationChannel(CHANNEL_ID)?.importance
+        )
+        return runtimeGranted && notificationManager.areNotificationsEnabled() && channelEnabled
+    }
+
+    @JavascriptInterface
+    fun notificationPermissionState(): String {
+        val needsRuntimePermission = Build.VERSION.SDK_INT >= 33
+        val runtimeGranted = !needsRuntimePermission ||
+            ContextCompat.checkSelfPermission(
+                activity,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        val channelEnabled = Build.VERSION.SDK_INT < 26 || channelImportanceAllowsNotifications(
+            notificationManager.getNotificationChannel(CHANNEL_ID)?.importance
+        )
+        if (runtimeGranted) {
+            permissionPreferences.edit().putBoolean(KEY_PERMISSION_REQUESTED, true).apply()
+        }
+        return permissionStateFor(
+            runtimeGranted,
+            notificationManager.areNotificationsEnabled(),
+            channelEnabled,
+            permissionPreferences.getBoolean(KEY_PERMISSION_REQUESTED, false),
+            needsRuntimePermission
+        )
     }
 
     @JavascriptInterface
     fun requestNotificationPermission(requestId: String) {
         val normalizedId = requestId.trim()
-        if (normalizedId.isEmpty() || normalizedId.length > 80) return
+        if (normalizedId.isEmpty() || normalizedId.length > 80) {
+            activity.dispatchNotificationPermissionResult(requestId, false)
+            return
+        }
         activity.runOnUiThread {
             if (areNotificationsEnabled()) {
                 activity.dispatchNotificationPermissionResult(normalizedId, true)
@@ -52,6 +88,7 @@ class AlertNotificationBridge(private val activity: MainActivity) {
                 return@runOnUiThread
             }
             pendingRequestIds.add(normalizedId)
+            permissionPreferences.edit().putBoolean(KEY_PERMISSION_REQUESTED, true).apply()
             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
@@ -60,7 +97,6 @@ class AlertNotificationBridge(private val activity: MainActivity) {
     fun showNotification(id: String, title: String, body: String, symbol: String) {
         if (!areNotificationsEnabled()) return
         val deepLink = alertDeepLink(symbol) ?: return
-        ensureChannel()
         val clickIntent = Intent(activity, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             data = Uri.parse(deepLink)
@@ -127,11 +163,13 @@ class AlertNotificationBridge(private val activity: MainActivity) {
             enableLights(true)
             enableVibration(true)
         }
-        NotificationManagerCompat.from(activity).createNotificationChannel(channel)
+        notificationManager.createNotificationChannel(channel)
     }
 
     companion object {
         private const val CHANNEL_ID = "price_alerts"
+        private const val PREFERENCES_NAME = "duckstrat_notifications"
+        private const val KEY_PERMISSION_REQUESTED = "permission_requested"
         private val ALERT_SYMBOL = Regex("^[A-Z0-9]{4,20}$")
 
         internal fun alertDeepLink(symbol: String): String? {
@@ -140,5 +178,21 @@ class AlertNotificationBridge(private val activity: MainActivity) {
         }
 
         internal fun notificationIdFor(id: String): Int = id.hashCode()
+
+        internal fun channelImportanceAllowsNotifications(importance: Int?): Boolean =
+            importance == null || importance != NotificationManager.IMPORTANCE_NONE
+
+        internal fun permissionStateFor(
+            runtimeGranted: Boolean,
+            appEnabled: Boolean,
+            channelEnabled: Boolean,
+            requested: Boolean,
+            needsRuntimePermission: Boolean
+        ): String {
+            if (needsRuntimePermission && !runtimeGranted) {
+                return if (requested) "denied" else "default"
+            }
+            return if (appEnabled && channelEnabled) "granted" else "denied"
+        }
     }
 }
