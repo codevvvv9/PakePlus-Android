@@ -68,6 +68,7 @@ class MainActivity : AppCompatActivity() {
 //    private lateinit var binding: ActivityMainBinding
 
     private lateinit var webView: WebView
+    private lateinit var alertNotificationBridge: AlertNotificationBridge
     private lateinit var gestureDetector: GestureDetectorCompat
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private lateinit var fileChooserLauncher: ActivityResultLauncher<Intent>
@@ -101,6 +102,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        alertNotificationBridge = AlertNotificationBridge(this)
 
         // 初始化文件选择器
         fileChooserLauncher = registerForActivityResult(
@@ -323,7 +325,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // load webUrl or file:///android_asset/index.html
-        webView.loadUrl(webUrl)
+        webView.loadUrl(alertUrlFromIntent(intent) ?: webUrl)
 
 //        binding = ActivityMainBinding.inflate(layoutInflater)
 //        setContentView(R.layout.single_main)
@@ -351,6 +353,27 @@ class MainActivity : AppCompatActivity() {
 //        navView.setupWithNavController(navController)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val targetUrl = alertUrlFromIntent(intent) ?: return
+        if (::webView.isInitialized) webView.loadUrl(targetUrl)
+    }
+
+    private fun alertUrlFromIntent(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val uri = intent.data ?: return null
+        val symbol = uri.getQueryParameter("symbol") ?: return null
+        val expectedUrl = AlertNotificationBridge.alertDeepLink(symbol) ?: return null
+        if (uri.scheme != "https" || uri.host != "duckstrat.com" || uri.path != "/alerts") return null
+        return if (uri.toString() == expectedUrl) expectedUrl else null
+    }
+
+    internal fun dispatchNotificationPermissionResult(requestId: String, granted: Boolean) {
+        if (!::webView.isInitialized) return
+        val script = "window.__bvNotificationPermissionResult?.(${JSONObject.quote(requestId)}, $granted)"
+        webView.post { webView.evaluateJavascript(script, null) }
+    }
 
     override fun onPause() {
         super.onPause()
@@ -381,6 +404,7 @@ class MainActivity : AppCompatActivity() {
         if (customView != null) {
             hideCustomView()
         }
+        alertNotificationBridge.release()
         webView.destroy()
         super.onDestroy()
     }
@@ -587,6 +611,24 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun isApp(): Boolean {
             return true
+        }
+
+        @JavascriptInterface
+        fun areNotificationsEnabled(): Boolean = alertNotificationBridge.areNotificationsEnabled()
+
+        @JavascriptInterface
+        fun requestNotificationPermission(requestId: String) {
+            alertNotificationBridge.requestNotificationPermission(requestId)
+        }
+
+        @JavascriptInterface
+        fun showNotification(id: String, title: String, body: String, symbol: String) {
+            alertNotificationBridge.showNotification(id, title, body, symbol)
+        }
+
+        @JavascriptInterface
+        fun openNotificationSettings() {
+            alertNotificationBridge.openNotificationSettings()
         }
     }
 

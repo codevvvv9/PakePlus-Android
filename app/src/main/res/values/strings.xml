@@ -9,6 +9,8 @@
     <string name="debug">close</string>
     <string name="downloading">正在下载</string>
     <string name="download_started">已开始下载</string>
+    <string name="notification_channel_alerts_name">价格预警</string>
+    <string name="notification_channel_alerts_description">价格突破、跌破和涨跌幅阈值触发提醒</string>
 
     <string name="menu_home">Home</string>
     <string name="menu_gallery">Gallery</string>
