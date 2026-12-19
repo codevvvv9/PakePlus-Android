@@ -16,6 +16,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import java.net.URI
+import java.net.URISyntaxException
 
 class AlertNotificationBridge(private val activity: MainActivity) {
     private val notificationManager = NotificationManagerCompat.from(activity)
@@ -95,8 +97,18 @@ class AlertNotificationBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun showNotification(id: String, title: String, body: String, symbol: String) {
+        show(id, title, body, alertDeepLink(symbol))
+    }
+
+    /** 按站内路径深链（结构预警列表 / 单条命中）；网页传入的路径不在白名单内时不发通知 */
+    @JavascriptInterface
+    fun showNotificationForPath(id: String, title: String, body: String, path: String) {
+        show(id, title, body, notificationDeepLink(path))
+    }
+
+    private fun show(id: String, title: String, body: String, deepLink: String?) {
         if (!areNotificationsEnabled()) return
-        val deepLink = alertDeepLink(symbol) ?: return
+        deepLink ?: return
         val clickIntent = Intent(activity, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             data = Uri.parse(deepLink)
@@ -170,11 +182,46 @@ class AlertNotificationBridge(private val activity: MainActivity) {
         private const val CHANNEL_ID = "price_alerts"
         private const val PREFERENCES_NAME = "duckstrat_notifications"
         private const val KEY_PERMISSION_REQUESTED = "permission_requested"
-        private val ALERT_SYMBOL = Regex("^[A-Z0-9]{4,20}$")
+        private const val SITE_ORIGIN = "https://duckstrat.com"
+        private const val ALERT_SYMBOL_PATTERN = "[A-Z0-9]{4,20}"
+        private const val EVENT_ID_PATTERN =
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+        private val ALERT_SYMBOL = Regex("^$ALERT_SYMBOL_PATTERN$")
+        private val PRICE_ALERT_PATH = Regex("^/alerts\\?symbol=$ALERT_SYMBOL_PATTERN$")
+        private val STRUCTURE_EVENT_PATH = Regex("^/alerts\\?tab=structure&event=$EVENT_ID_PATTERN" + "$")
 
         internal fun alertDeepLink(symbol: String): String? {
             if (!ALERT_SYMBOL.matches(symbol)) return null
-            return "https://duckstrat.com/alerts?symbol=$symbol"
+            return notificationDeepLink("/alerts?symbol=$symbol")
+        }
+
+        /**
+         * 通知只允许跳回 DuckStrat 站内的预警页面：价格预警（按交易对）、结构预警列表与单条命中。
+         * 登录页、站外地址、带额外参数或片段的拼接 URL 一律拒绝，避免 WebView 被通知深链带到别处。
+         */
+        internal fun notificationDeepLink(path: String): String? {
+            val allowed = path == "/alerts" ||
+                path == "/alerts?tab=structure" ||
+                PRICE_ALERT_PATH.matches(path) ||
+                STRUCTURE_EVENT_PATH.matches(path)
+            return if (allowed) SITE_ORIGIN + path else null
+        }
+
+        /** 冷启动 / 热启动收到通知点击时校验完整地址：必须与白名单路径拼出的地址逐字一致 */
+        internal fun urlFromNotification(url: String?): String? {
+            if (url.isNullOrEmpty()) return null
+            val uri = try {
+                URI(url)
+            } catch (error: URISyntaxException) {
+                return null
+            }
+            if (uri.scheme != "https" || uri.host != "duckstrat.com" || uri.rawUserInfo != null ||
+                uri.port != -1 || uri.rawFragment != null
+            ) {
+                return null
+            }
+            val expected = notificationDeepLink(uri.rawPath + (uri.rawQuery?.let { "?$it" } ?: "")) ?: return null
+            return if (url == expected) expected else null
         }
 
         internal fun notificationIdFor(id: String): Int = id.hashCode()

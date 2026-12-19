@@ -362,11 +362,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun alertUrlFromIntent(intent: Intent?): String? {
         if (intent?.action != Intent.ACTION_VIEW) return null
-        val uri = intent.data ?: return null
-        val symbol = uri.getQueryParameter("symbol") ?: return null
-        val expectedUrl = AlertNotificationBridge.alertDeepLink(symbol) ?: return null
-        if (uri.scheme != "https" || uri.host != "duckstrat.com" || uri.path != "/alerts") return null
-        return if (uri.toString() == expectedUrl) expectedUrl else null
+        return AlertNotificationBridge.urlFromNotification(intent.dataString)
     }
 
     internal fun dispatchNotificationPermissionResult(requestId: String, granted: Boolean) {
@@ -627,6 +623,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun showNotification(id: String, title: String, body: String, symbol: String) {
             alertNotificationBridge.showNotification(id, title, body, symbol)
+        }
+
+        @JavascriptInterface
+        fun showNotificationForPath(id: String, title: String, body: String, path: String) {
+            alertNotificationBridge.showNotificationForPath(id, title, body, path)
         }
 
         @JavascriptInterface

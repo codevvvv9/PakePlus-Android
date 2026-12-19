@@ -257,6 +257,16 @@ const upAppIdVersion = async (id, version) => {
         `versionName = "${version}"`
     )
 
+    // Replace the versionCode from the semantic version (major*1e6 + minor*1e3 + patch, 0.1.3 -> 1003), so Android
+    // installs a new release as an update instead of a same-code reinstall
+    const parts = String(version).split('.').map(Number)
+    if (parts.length === 3 && parts.every((part) => Number.isInteger(part) && part >= 0 && part < 1000)) {
+        content = content.replace(
+            /versionCode = \d+/,
+            `versionCode = ${parts[0] * 1000000 + parts[1] * 1000 + parts[2]}`
+        )
+    }
+
     // Write back only if changes were made
     await fs.writeFile(gradlePath, content)
     console.log(`✅ Updated Id: ${id} and version: ${version}`)
